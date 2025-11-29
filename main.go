@@ -48,8 +48,8 @@ func (g *Game) MarkFull() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.isFull = true
-	for l := range g.watchers {
-		l <- g
+	for w := range g.watchers {
+		w <- g
 	}
 }
 
@@ -70,8 +70,8 @@ func (g *Game) Move(player string, move Position) bool {
 
 	g.grid[move.I][move.J] = player
 	g.lastMove = &move
-	for l := range g.watchers {
-		l <- g
+	for w := range g.watchers {
+		w <- g
 	}
 	return true
 }
@@ -316,7 +316,7 @@ func main() {
 
 		// If player is still "", kick `em
 		if player == "" {
-			c.SendStatus(fiber.StatusUnauthorized)
+			return c.SendStatus(fiber.StatusUnauthorized)
 		}
 
 		return c.Render("index", game.ToViewModel(player))

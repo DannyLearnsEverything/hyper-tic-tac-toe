@@ -1,34 +1,35 @@
 <div id="game-shell" class="game-shell">
-    <header>
-        <h1>Hyper Tic-Tac-Toe</h1>
-        <div class="status-pill {{if .GameOver}}gameover{{else if .IsPlayerTurn}}{{else}}offturn{{end}}">
-            <span class="status-dot"></span>
-            {{if .GameOver}}
-                {{if eq .Winner ""}}Draw{{else}}Winner: {{.Winner}}{{end}}
-            {{else if .IsPlayerTurn}}
-                Your turn ({{.CurrentPlayer}})
-            {{else}}
-                Waiting ({{.CurrentPlayer}})
-            {{end}}
-        </div>
-    </header>
-    <section class="board">
-        {{range $i, $r := .Grid}}
-            {{range $j, $c := $r}}
-                <div
-				    id="tile[{{$i}}][{{$j}}]"
-                    class="tile {{if $.GameOver}}locked{{else if not $.IsPlayerTurn}}locked{{end}}"
+	<header>
+		<h1>Hyper Tic-Tac-Toe</h1>
+		<div class="status-pill {{if .GameOver}}gameover{{else if .IsPlayerTurn}}{{else}}offturn{{end}}">
+			<span class="status-dot"></span>
+			{{if .GameOver}}
+				{{if eq .Winner ""}}Draw{{else}}Winner: {{.Winner}}{{end}}
+			{{else if .IsPlayerTurn}}
+				Your turn ({{.CurrentPlayer}})
+			{{else}}
+				Waiting ({{.CurrentPlayer}})
+			{{end}}
+		</div>
+	</header>
+	<section class="board">
+		{{range $i, $r := .Grid}}
+			{{range $j, $c := $r}}
+				<div
+					id="tile[{{$i}}][{{$j}}]"
+					class="tile {{if $.GameOver}}locked{{else if not $.IsPlayerTurn}}locked{{end}}"
 					{{if and $.IsPlayerTurn (not $.GameOver)}}
-					data-on:click="@put('/games/{{$.ID}}/tiles/{{$i}}/{{$j}}/')"
+					data-on:click="@put('/games/{{$.ID}}/tiles/{{$i}}/{{$j}}/player/{{$.Player}}')"
 					{{end}}
-                    data-highlight="{{$c.Highlight}}"
-                    data-just="{{if $c.JustPlayed}}true{{else}}false{{end}}">
-                    {{$c.Value}}
-                </div>
-            {{end}}
-        {{end}}
-    </section>
-    <div class="footer">
+					data-highlight="{{$c.Highlight}}"
+					data-just="{{if $c.JustPlayed}}true{{else}}false{{end}}">
+					{{$c.Value}}
+				</div>
+			{{end}}
+		{{end}}
+	</section>
+	<div class="footer">
+		<a href="/games/{{.ID}}/player/{{.Opponent}}">Opponent Link</a>
 		{{if .GameOver}}
 		<div class="actions">
 				<form action="/" method="GET">
@@ -38,5 +39,5 @@
 				</form>
 		</div>
 		{{end}}
-    </div>
+	</div>
 </div>

@@ -1,3 +1,4 @@
+// Please excuse the throw-it-all-in-one-big-file "architecture"
 package main
 
 import (
@@ -9,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/template/html/v2"
@@ -17,7 +17,6 @@ import (
 
 var (
 	ErrGameNotFound = errors.New("Game not found")
-	serverStartedAt = time.Now().UTC()
 	gameStorage     = GameStorage{
 		nextId: 1,
 		games:  make(map[string]*Game),
@@ -35,22 +34,6 @@ type Game struct {
 	grid     [5][5]string
 	lastMove *Position
 	watchers map[chan *Game]struct{}
-	isFull   bool
-}
-
-func (g *Game) IsFull() bool {
-	g.mu.RLock()
-	defer g.mu.RUnlock()
-	return g.isFull
-}
-
-func (g *Game) MarkFull() {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.isFull = true
-	for w := range g.watchers {
-		w <- g
-	}
 }
 
 func (g *Game) Move(player string, move Position) bool {
@@ -108,7 +91,7 @@ func GenerateWinGroups() [12][5]Position {
 	return winGroups
 }
 
-func (g *Game) ToViewModel(player string) *GameViewModel {
+func (g *Game) ToViewModel(asPlayer string, hostName string) *GameViewModel {
 
 	winGroups := GenerateWinGroups()
 
@@ -202,7 +185,7 @@ func (g *Game) ToViewModel(player string) *GameViewModel {
 					}
 
 					// If the current player owns any group, that cell is alive
-					if value == player && player == groupOwner[w] {
+					if value == asPlayer && asPlayer == groupOwner[w] {
 						highlight = "present"
 					}
 				}
@@ -226,13 +209,20 @@ func (g *Game) ToViewModel(player string) *GameViewModel {
 
 	gameOver := !someAlive || winner != ""
 
+	opponent := "O"
+	if asPlayer == "O" {
+		opponent = "X"
+	}
+
 	return &GameViewModel{
 		ID:            g.id,
 		Grid:          grid,
 		CurrentPlayer: currentPlayer,
-		IsPlayerTurn:  player == currentPlayer,
+		IsPlayerTurn:  asPlayer == currentPlayer,
 		GameOver:      gameOver,
 		Winner:        winner,
+		Player:        asPlayer,
+		Opponent:      opponent,
 	}
 }
 
@@ -272,10 +262,6 @@ func (gs *GameStorage) NewGame() *Game {
 	return &game
 }
 
-func GetCookieName(id string) string {
-	return fmt.Sprintf("hyper-tic-tac-toe-%d-%s", serverStartedAt.Unix(), id)
-}
-
 func main() {
 	engine := html.New("./views", ".tmpl")
 
@@ -284,55 +270,41 @@ func main() {
 	})
 
 	app.Get("/", func(c *fiber.Ctx) error {
-		id := gameStorage.NewGame().ToViewModel("X").ID
-		c.Cookie(&fiber.Cookie{
-			Name:   GetCookieName(id),
-			Value:  "X",
-			MaxAge: 8 * 60 * 60,
-		})
-		return c.Redirect(fmt.Sprintf("/games/%s", id))
+		hostName := c.Get("Host")
+		id := gameStorage.NewGame().ToViewModel("X", hostName).ID
+		return c.Redirect(fmt.Sprintf("/games/%s/player/X", id))
 	})
 
-	app.Get("/games/:id", func(c *fiber.Ctx) error {
+	app.Get("/games/:id/player/:player", func(c *fiber.Ctx) error {
+		hostName := c.Get("Host")
+
 		id := c.Params("id")
-		cookieName := GetCookieName(id)
-		player := c.Cookies(cookieName, "")
+		playerParam := c.Params("player")
+		player := "X"
+		if playerParam == "O" {
+			player = "O"
+		}
 
 		game, err := gameStorage.Get(id)
 		if err != nil {
-			return c.SendStatus(fiber.StatusNotFound)
+			return c.Redirect("/")
 		}
 
-		// Handle second player join
-		if !game.IsFull() && player == "" {
-			player = "O"
-			c.Cookie(&fiber.Cookie{
-				Name:   cookieName,
-				Value:  "O",
-				MaxAge: 8 * 60 * 60,
-			})
-			game.MarkFull()
-		}
-
-		// If player is still "", kick `em
-		if player == "" {
-			return c.SendStatus(fiber.StatusUnauthorized)
-		}
-
-		return c.Render("index", game.ToViewModel(player))
+		return c.Render("index", game.ToViewModel(player, hostName))
 	})
 
-	app.Get("/games/:id/updates", func(c *fiber.Ctx) error {
+	app.Get("/games/:id/updates/player/:player", func(c *fiber.Ctx) error {
+		hostName := c.Get("Host")
 		c.Set("Content-Type", "text/event-stream")
 		c.Set("Cache-Control", "no-cache")
 		c.Set("Connection", "keep-alive")
 
 		id := c.Params("id")
-		cookieName := GetCookieName(id)
-		player := c.Cookies(cookieName, "")
 
-		if player != "X" && player != "O" {
-			return c.SendStatus(fiber.StatusUnauthorized)
+		playerParam := c.Params("player")
+		player := "X"
+		if playerParam == "O" {
+			player = "O"
 		}
 
 		game, err := gameStorage.Get(id)
@@ -349,7 +321,7 @@ func main() {
 				select {
 				case game := <-watcher:
 					buf := new(bytes.Buffer)
-					err := engine.Render(buf, "shell", game.ToViewModel(player))
+					err := engine.Render(buf, "shell", game.ToViewModel(player, hostName))
 					if err != nil {
 						log.Printf("Failed to render shell: %v\n", err)
 						return
@@ -370,13 +342,13 @@ func main() {
 		return nil
 	})
 
-	app.Put("/games/:id/tiles/:i/:j/", func(c *fiber.Ctx) error {
+	app.Put("/games/:id/tiles/:i/:j/player/:player", func(c *fiber.Ctx) error {
 		id := c.Params("id")
-		cookieName := GetCookieName(id)
-		player := c.Cookies(cookieName, "")
 
-		if player != "X" && player != "O" {
-			return c.SendStatus(fiber.StatusUnauthorized)
+		playerParam := c.Params("player")
+		player := "X"
+		if playerParam == "O" {
+			player = "O"
 		}
 
 		i, err := strconv.Atoi(c.Params("i"))
@@ -415,7 +387,9 @@ type GameViewModel struct {
 	ID            string
 	Grid          [5][5]CellViewModel // always 5x5
 	CurrentPlayer string              // "X" or "O"
+	Player        string
 	IsPlayerTurn  bool
 	GameOver      bool
 	Winner        string // "X", "O", "Draw", or ""
+	Opponent      string
 }
